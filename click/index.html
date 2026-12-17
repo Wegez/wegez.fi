@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Remote Click</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 420px; margin: 2rem auto; padding: 0 1rem; }
+    label { display: block; margin-top: 0.75rem; font-size: 0.9rem; }
+    input { width: 100%; padding: 0.6rem; margin-top: 0.25rem; box-sizing: border-box; }
+    button { width: 100%; padding: 1rem; margin-top: 1rem; font-size: 1.1rem; cursor: pointer; }
+    #status { margin-top: 1rem; font-size: 0.9rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h2>Klikkaussivu</h2>
+
+  <label>Tunneliosoite (esim. https://xxx.trycloudflare.com)
+    <input id="endpoint" type="url" placeholder="https://..." />
+  </label>
+
+  <label>Salasana (X-Auth-Token)
+    <input id="token" type="password" placeholder="Syötä salasana" />
+  </label>
+
+  <button id="clickBtn" type="button">KLIKKAA</button>
+  <div id="status">Valmis.</div>
+
+  <script>
+    const endpointInput = document.getElementById("endpoint");
+    const tokenInput = document.getElementById("token");
+    const statusEl = document.getElementById("status");
+    const btn = document.getElementById("clickBtn");
+
+    endpointInput.value = sessionStorage.getItem("click_endpoint") || "";
+    tokenInput.value = sessionStorage.getItem("click_token") || "";
+
+    endpointInput.addEventListener("input", () => {
+      sessionStorage.setItem("click_endpoint", endpointInput.value.trim());
+    });
+    tokenInput.addEventListener("input", () => {
+      sessionStorage.setItem("click_token", tokenInput.value);
+    });
+
+    btn.addEventListener("click", async () => {
+      const baseUrl = endpointInput.value.trim().replace(/\/+$/, "");
+      const token = tokenInput.value;
+      if (!baseUrl) {
+        statusEl.textContent = "Syötä ensin tunneliosoite.";
+        return;
+      }
+
+      const t0 = performance.now();
+      try {
+        const res = await fetch(`${baseUrl}/click`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Auth-Token": token
+          },
+          body: "{}"
+        });
+        const dt = Math.round(performance.now() - t0);
+        const data = await res.json().catch(() => ({}));
+        statusEl.textContent = `HTTP ${res.status} (${dt} ms) — ${JSON.stringify(data)}`;
+      } catch (err) {
+        const dt = Math.round(performance.now() - t0);
+        statusEl.textContent = `Virhe (${dt} ms): ${err.message}`;
+      }
+    });
+  </script>
+</body>
+</html>
