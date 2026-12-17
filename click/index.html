@@ -15,44 +15,29 @@
 <body>
   <h2>Klikkaussivu</h2>
 
-  <label>Tunneliosoite (esim. https://xxx.trycloudflare.com)
-    <input id="endpoint" type="url" placeholder="https://..." />
-  </label>
-
   <label>Salasana (X-Auth-Token)
-    <input id="token" type="password" placeholder="Syötä salasana" />
+    <input id="token" type="password" placeholder="Syötä salasana" autocomplete="current-password" />
   </label>
 
   <button id="clickBtn" type="button">KLIKKAA</button>
   <div id="status">Valmis.</div>
 
   <script>
-    const endpointInput = document.getElementById("endpoint");
+    const API_BASE = "https://api.wegez.fi";
     const tokenInput = document.getElementById("token");
     const statusEl = document.getElementById("status");
     const btn = document.getElementById("clickBtn");
 
-    endpointInput.value = sessionStorage.getItem("click_endpoint") || "";
     tokenInput.value = sessionStorage.getItem("click_token") || "";
-
-    endpointInput.addEventListener("input", () => {
-      sessionStorage.setItem("click_endpoint", endpointInput.value.trim());
-    });
     tokenInput.addEventListener("input", () => {
       sessionStorage.setItem("click_token", tokenInput.value);
     });
 
     btn.addEventListener("click", async () => {
-      const baseUrl = endpointInput.value.trim().replace(/\/+$/, "");
       const token = tokenInput.value;
-      if (!baseUrl) {
-        statusEl.textContent = "Syötä ensin tunneliosoite.";
-        return;
-      }
-
       const t0 = performance.now();
       try {
-        const res = await fetch(`${baseUrl}/click`, {
+        const res = await fetch(`${API_BASE}/click`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
