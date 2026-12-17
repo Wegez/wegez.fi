@@ -38,54 +38,6 @@ canvas{background:#000;border-radius:14px;touch-action:none;display:block}
 <a href="https://wegez.fi/files/Kesaillan_valssi.pdf" class="download-link" target="_blank" rel="noopener noreferrer">View PDF</a>
 <a href="/timestamps" class="nav-link">Timestamp Generator</a>
 </div>
-    <input id="tokenInput" type="password" placeholder="Syötä kertakäyttöinen/sessioavain" />
-<button id="clickBtn" type="button">Klikkaa pelissä</button>
-<p id="status"></p>
-
-<script>
-  const tokenInput = document.getElementById("tokenInput");
-  const btn = document.getElementById("clickBtn");
-  const status = document.getElementById("status");
-
-  // Pidä myös itse osoite mieluummin satunnaisena tai omassa asetuksessa
-  const ENDPOINT_URL = "https://moreover-points-document-regime.trycloudflare.com/click";
-
-  // Tallennetaan vain väliaikaisesti välilehden ajaksi, ei tiedostoon tai GitHubiin
-  tokenInput.value = sessionStorage.getItem("click_token") || "";
-  tokenInput.addEventListener("input", () => {
-    sessionStorage.setItem("click_token", tokenInput.value.trim());
-  });
-
-  btn.addEventListener("click", async () => {
-    const token = tokenInput.value.trim();
-    if (!token) {
-      status.textContent = "Syötä ensin avain.";
-      return;
-    }
-
-    btn.disabled = true;
-    status.textContent = "Lähetetään...";
-
-    try {
-      const res = await fetch(ENDPOINT_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Auth-Token": token
-        },
-        body: JSON.stringify({ action: "game_click" })
-      });
-
-      status.textContent = res.ok ? "Klikkaus lähetetty!" : "Pyyntö torjuttiin (" + res.status + ")";
-    } catch (err) {
-      status.textContent = "Yhteysvirhe: " + err.message;
-    } finally {
-      setTimeout(() => {
-        btn.disabled = false;
-      }, 150);
-    }
-  });
-</script>
 </div>
 
 <script>
