@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bingokupongit (A3)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f4f4f5; color: #000; }
+    .controls {
+      position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #000;
+      padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end;
+    }
+    label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; }
+    input, select, button {
+      font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid #000;
+      border-radius: 4px; background: #fff; color: #000;
+    }
+    input[type="number"] { width: 90px; }
+    #columnsConfig { width: 260px; font-family: ui-monospace, monospace; }
+    button { cursor: pointer; font-weight: 700; }
+    #randomBtn { background: #000; color: #fff; }
+    .error { width: 100%; font-size: 12px; font-weight: 700; color: #b00020; }
+
+    .sheets { padding: 16px; overflow-x: auto; }
+    .sheet {
+      width: var(--page-w);
+      height: calc(var(--page-h) - 0.5mm); /* estää ylimääräiset tyhjät sivut */
+      margin: 0 auto 16px;
+      padding: var(--margin);
+      display: grid;
+      grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
+      grid-template-rows: repeat(var(--grid-rows), minmax(0, 1fr));
+      gap: var(--gap);
+      background: #fff;
+      box-shadow: 0 4px 16px rgba(0,0,0,.12);
+      overflow: hidden;
+    }
+    .card {
+      display: grid;
+      grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+      grid-template-rows: repeat(6, minmax(0, 1fr));
+      min-width: 0; min-height: 0;
+      border-top: 1.5px solid #000;
+      border-left: 1.5px solid #000;
+    }
+    .cell {
+      display: flex; align-items: center; justify-content: center;
+      min-width: 0; min-height: 0; line-height: 1;
+      border-right: 1px solid #000; border-bottom: 1px solid #000;
+      font-weight: 700; font-size: var(--num-size); font-variant-numeric: tabular-nums;
+    }
+    .cell.head { font-weight: 900; border-bottom-width: 2px; }
+
+    @media print {
+      body { background: #fff; }
+      .controls { display: none; }
+      .sheets { padding: 0; overflow: visible; }
+      .sheet { margin: 0; box-shadow: none; break-after: page; }
+      .sheet:last-child { break-after: auto; }
+    }
+  </style>
+  <style id="pageStyle"></style>
+</head>
+<body>
+  <div class="controls">
+    <label>Kuponkien määrä
+      <input id="cardCount" type="number" min="1" max="300" value="24">
+    </label>
+    <label>A3-asettelu
+      <select id="layoutPreset">
+        <option value="landscape|6|4" selected>A3 vaaka, 24 kuponkia (6×4)</option>
+        <option value="portrait|4|6">A3 pysty, 24 kuponkia (4×6)</option>
+        <option value="landscape|6|5">A3 vaaka, 30 kuponkia (6×5)</option>
+        <option value="landscape|5|4">A3 vaaka, 20 kuponkia (5×4)</option>
+        <option value="landscape|6|3">A3 vaaka, 18 kuponkia (6×3)</option>
+      </select>
+    </label>
+    <label>Reunamarginaali (mm)
+      <input id="marginMm" type="number" min="3" max="20" step="0.5" value="7">
+    </label>
+    <label>Kuponkien väli (mm)
+      <input id="gapMm" type="number" min="0" max="15" step="0.5" value="5">
+    </label>
+    <label>Sarakkeet (Kirjain:Min-Max)
+      <input id="columnsConfig" type="text" value="B:1-15, I:16-30, N:31-45, G:46-60, O:61-75">
+    </label>
+    <button id="randomBtn" type="button">Arvo uudet kupongit</button>
+    <button id="printBtn" type="button">Tulosta</button>
+    <div id="errorMsg" class="error" role="alert"></div>
+  </div>
+
+  <main id="sheets" class="sheets"></main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    function parseColumns(raw) {
+      const parts = raw.split(",").map(s => s.trim()).filter(Boolean);
+      if (!parts.length) throw new Error("Määrittele vähintään yksi sarake.");
+      const cols = parts.map(part => {
+        const m = part.match(/^([^:]+):\s*(\d+)\s*-\s*(\d+)$/);
+        if (!m) throw new Error(`Virheellinen sarake: "${part}".`);
+        const col = { label: m[1].trim(), min: Number(m[2]), max: Number(m[3]) };
+        if (col.max - col.min + 1 < 5) {
+          throw new Error(`Sarakkeessa ${col.label} pitää olla vähintään 5 eri numeroa.`);
+        }
+        return col;
+      });
+      const sorted = [...cols].sort((a, b) => a.min - b.min);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i].min <= sorted[i - 1].max) {
+          throw new Error("Sarakkeiden lukualueet eivät saa mennä päällekkäin.");
+        }
+      }
+      return cols;
+    }
+
+    // Tasajakautunut satunnaisluku väliltä 0..n-1
+    function randomInt(n) {
+      const limit = Math.floor(2 ** 32 / n) * n;
+      const a = new Uint32Array(1);
+      do { crypto.getRandomValues(a); } while (a[0] >= limit);
+      return a[0] % n;
+    }
+
+    function sample(min, max, count) {
+      const pool = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return pool.slice(0, count);
+    }
+
+    function addCell(card, text, head) {
+      const cell = document.createElement("div");
+      cell.className = head ? "cell head" : "cell";
+      cell.textContent = text;
+      card.appendChild(cell);
+    }
+
+    function buildCard(columns) {
+      const card = document.createElement("section");
+      card.className = "card";
+      const samples = columns.map(c => sample(c.min, c.max, 5));
+      columns.forEach(c => addCell(card, c.label, true));
+      for (let r = 0; r < 5; r++) samples.forEach(s => addCell(card, s[r], false));
+      return card;
+    }
+
+    function readNumber(id, min, max) {
+      return Math.max(min, Math.min(max, Number($(id).value) || min));
+    }
+
+    function render() {
+      $("errorMsg").textContent = "";
+      $("sheets").innerHTML = "";
+      $("printBtn").disabled = true;
+      try {
+        const columns = parseColumns($("columnsConfig").value);
+        const [orientation, c, r] = $("layoutPreset").value.split("|");
+        const gridCols = Number(c), gridRows = Number(r);
+        const [pageW, pageH] = orientation === "landscape" ? [420, 297] : [297, 420];
+        const margin = readNumber("marginMm", 3, 20);
+        const gap = readNumber("gapMm", 0, 15);
+        const count = Math.floor(readNumber("cardCount", 1, 300));
+
+        const cellW = (pageW - 2 * margin - (gridCols - 1) * gap) / gridCols / columns.length;
+        const cellH = (pageH - 2 * margin - (gridRows - 1) * gap) / gridRows / 6;
+        const numSize = Math.min(cellH * 0.62, cellW * 0.55);
+
+        const root = document.documentElement.style;
+        root.setProperty("--page-w", `${pageW}mm`);
+        root.setProperty("--page-h", `${pageH}mm`);
+        root.setProperty("--margin", `${margin}mm`);
+        root.setProperty("--gap", `${gap}mm`);
+        root.setProperty("--grid-cols", gridCols);
+        root.setProperty("--grid-rows", gridRows);
+        root.setProperty("--cols", columns.length);
+        root.setProperty("--num-size", `${numSize}mm`);
+        $("pageStyle").textContent = `@page { size: A3 ${orientation}; margin: 0; }`;
+
+        const perPage = gridCols * gridRows;
+        for (let i = 0; i < count; i += perPage) {
+          const sheet = document.createElement("section");
+          sheet.className = "sheet";
+          for (let j = i; j < Math.min(i + perPage, count); j++) {
+            sheet.appendChild(buildCard(columns));
+          }
+          $("sheets").appendChild(sheet);
+        }
+        $("printBtn").disabled = false;
+      } catch (err) {
+        $("errorMsg").textContent = err.message;
+      }
+    }
+
+    ["cardCount", "layoutPreset", "marginMm", "gapMm", "columnsConfig"]
+      .forEach(id => $(id).addEventListener("change", render));
+    $("randomBtn").addEventListener("click", render);
+    $("printBtn").addEventListener("click", () => window.print());
+
+    render();
+  </script>
+</body>
+</html>
