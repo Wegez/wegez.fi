@@ -52,7 +52,24 @@
     }
     .cell.head { font-weight: 900; border-bottom-width: 2px; }
 
+    [hidden] { display: none !important; }
+    .tabs { display: flex; gap: 8px; padding: 8px 14px; background: #fff; }
+    .tabs button[aria-pressed="true"] { background: #000; color: #fff; }
+    #drawView { max-width: 900px; margin: 0 auto; padding: 16px; text-align: center; }
+    .settings { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; text-align: left; }
+    #gameConfig { width: min(320px, 85vw); font-family: ui-monospace, monospace; }
+    #current { font-size: clamp(72px, 24vw, 200px); font-weight: 900; line-height: 1.1; }
+    #drawBtn { font-size: 24px; padding: 14px 40px; background: #000; color: #fff; }
+    #drawBtn:disabled { opacity: .4; }
+    #status { margin: 12px 0; font-weight: 700; }
+    .row { display: flex; gap: 3px; margin-bottom: 3px; }
+    .row span { flex: 1; min-width: 0; padding: 6px 0; background: #fff; border: 1px solid #ccc; font-size: clamp(9px, 2.4vw, 20px); font-weight: 700; }
+    .row span.drawn { background: #000; color: #fff; border-color: #000; }
+    .row span.last { background: #d00; border-color: #d00; }
+
     @media print {
+      .tabs, #drawView { display: none !important; }
+      #cardsView { display: block !important; }
       body { background: #fff; }
       .controls { display: none; }
       .sheets { padding: 0; overflow: visible; }
@@ -63,6 +80,12 @@
   <style id="pageStyle"></style>
 </head>
 <body>
+  <nav class="tabs">
+    <button id="tabDraw" type="button" aria-pressed="true">Arvontakone</button>
+    <button id="tabCards" type="button" aria-pressed="false">Kuponkigeneraattori</button>
+  </nav>
+
+  <div id="cardsView" hidden>
   <div class="controls">
     <label>Kuponkien määrä
       <input id="cardCount" type="number" min="1" max="300" value="24">
@@ -91,6 +114,32 @@
   </div>
 
   <main id="sheets" class="sheets"></main>
+  </div>
+
+  <section id="drawView">
+    <div class="settings">
+      <label>Korttityyppi
+        <select id="gamePreset">
+          <option value="B:1-15, I:16-30, N:31-45, G:46-60, O:61-75">BINGO 1-75</option>
+          <option value="B:1-10, I:11-20, N:21-30, G:31-40, O:41-50">Nopea BINGO 1-50</option>
+          <option value="A:1-10, B:11-20, C:21-30">Mini 1-30, 3 saraketta</option>
+          <option value="">Oma</option>
+        </select>
+      </label>
+      <label>Sarakkeet (Kirjain:Min-Max)
+        <input id="gameConfig" type="text" value="B:1-15, I:16-30, N:31-45, G:46-60, O:61-75">
+      </label>
+    </div>
+    <div id="gameError" class="error" role="alert"></div>
+    <div id="current" aria-live="polite">–</div>
+    <button id="drawBtn" type="button">Arvo numero</button>
+    <div id="status"></div>
+    <div id="board"></div>
+    <p>
+      <button id="undoBtn" type="button">Peru viimeisin</button>
+      <button id="newBtn" type="button">Uusi peli</button>
+    </p>
+  </section>
 
   <script>
     const $ = id => document.getElementById(id);
@@ -196,12 +245,110 @@
       }
     }
 
-    ["cardCount", "layoutPreset", "marginMm", "gapMm", "columnsConfig"]
+    ["cardCount", "layoutPreset", "marginMm", "gapMm"]
       .forEach(id => $(id).addEventListener("change", render));
     $("randomBtn").addEventListener("click", render);
     $("printBtn").addEventListener("click", () => window.print());
 
     render();
+
+    let gameCols = [], drawn = [], armed = false;
+
+    function newGame() {
+      try { gameCols = parseColumns($("columnsConfig").value); }
+      catch { return; }
+      drawn = [];
+      showGame();
+    }
+
+    function remaining() {
+      const all = [];
+      gameCols.forEach(c => {
+        for (let n = c.min; n <= c.max; n++) if (!drawn.includes(n)) all.push(n);
+      });
+      return all;
+    }
+
+    function name(n) {
+      return `${gameCols.find(c => n >= c.min && n <= c.max).label} ${n}`;
+    }
+
+    function showGame() {
+      armed = false;
+      // Korttityyppiä ei voi vaihtaa kesken pelin
+      ["gamePreset", "gameConfig", "columnsConfig"].forEach(id => $(id).disabled = drawn.length > 0);
+      $("newBtn").textContent = "Uusi peli";
+      const last = drawn[drawn.length - 1];
+      $("current").textContent = drawn.length ? name(last) : "–";
+      $("status").textContent = `Arvottu ${drawn.length}. Aiemmat: ` +
+        (drawn.slice(-6, -1).reverse().map(name).join(", ") || "–");
+      $("drawBtn").disabled = !remaining().length;
+      $("undoBtn").disabled = !drawn.length;
+      $("board").innerHTML = "";
+      gameCols.forEach(c => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const add = (text, cls) => {
+          const el = document.createElement("span");
+          el.textContent = text;
+          el.className = cls;
+          row.appendChild(el);
+        };
+        add(c.label, "");
+        for (let n = c.min; n <= c.max; n++) {
+          add(n, n === last ? "drawn last" : drawn.includes(n) ? "drawn" : "");
+        }
+        $("board").appendChild(row);
+      });
+    }
+
+    function showView(draw) {
+      $("cardsView").hidden = draw;
+      $("drawView").hidden = !draw;
+      $("tabDraw").setAttribute("aria-pressed", draw);
+      $("tabCards").setAttribute("aria-pressed", !draw);
+    }
+
+    $("tabCards").addEventListener("click", () => showView(false));
+    $("tabDraw").addEventListener("click", () => showView(true));
+    $("drawBtn").addEventListener("click", () => {
+      const left = remaining();
+      drawn.push(left[randomInt(left.length)]);
+      showGame();
+    });
+    $("undoBtn").addEventListener("click", () => { drawn.pop(); showGame(); });
+    $("newBtn").addEventListener("click", () => {
+      if (drawn.length && !armed) {
+        armed = true;
+        $("newBtn").textContent = "Paina uudelleen nollataksesi";
+        return;
+      }
+      newGame();
+    });
+    // Sama sarakeasetus arvontakoneelle ja kuponkigeneraattorille
+    function setConfig(value) {
+      $("gameConfig").value = value;
+      $("columnsConfig").value = value;
+      const match = [...$("gamePreset").options].some(o => o.value === value);
+      $("gamePreset").value = match ? value : "";
+      $("gameError").textContent = "";
+      try { parseColumns(value); }
+      catch (err) { $("gameError").textContent = err.message; }
+      render();
+      newGame();
+      const invalid = $("gameError").textContent !== "";
+      $("drawBtn").disabled = invalid;
+    }
+
+    $("gamePreset").addEventListener("change", e => {
+      if (e.target.value) setConfig(e.target.value);
+      else $("gameConfig").focus();
+    });
+    ["gameConfig", "columnsConfig"].forEach(id =>
+      $(id).addEventListener("change", e => setConfig(e.target.value)));
+    window.addEventListener("beforeunload", e => { if (drawn.length) e.preventDefault(); });
+
+    newGame();
   </script>
 </body>
 </html>
